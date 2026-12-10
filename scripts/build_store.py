@@ -1,270 +1,271 @@
 import json
 import os
 import re
+import html
 import urllib.request
+import urllib.parse
 from datetime import datetime, timezone
-from html import escape
-from urllib.parse import quote
 
-FIREBASE_BASE_URL = "https://yemenplaza-8d9d8-default-rtdb.europe-west1.firebasedatabase.app"
-SITE_BASE_URL = os.environ.get("SITE_BASE_URL", "https://yemenplaza-spec.github.io/Yemenplaza").rstrip("/")
+SITE_URL = "https://yemenplaza-spec.github.io/Yemenplaza"
+FIREBASE_URL = "https://yemenplaza-8d9d8-default-rtdb.europe-west1.firebasedatabase.app"
+BLOGGER_FEED_URL = "https://yemenplaza.blogspot.com/feeds/posts/default?alt=json&max-results=500"
 WHATSAPP_NUMBER = "967772020339"
 EXCHANGE_RATE = 140
 FALLBACK_IMG = "https://blogger.googleusercontent.com/img/a/AVvXsEgr0hNnNS-5JuIFniIGybPWlQAtgmVTjUrR2b3RsiZR3h0zQT2-k77sCGXWrklKUF4O-MtgEx_5jyV3P-P-uCNZ131itiYev4asNLj6EM4IIHk2W5sOFwSQ9tA1-ILXAnz1PRdI8PTIl75h-d8U55rH4qLnUY0ZzI3tyeeysFGCp_sXMETv6PgfgQPSwCY"
 
+def fetch_json(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))
 
-def strip_html(text):
-    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(text or ""))).strip()
+def strip_html(raw):
+    text = re.sub(r"<[^>]+>", " ", str(raw or ""))
+    text = html.unescape(text)
+    return re.sub(r"\s+", " ", text).strip()
 
+def normalize_ar(text):
+    t = str(text or "").lower().strip()
+    t = re.sub(r"[أإآٱ]", "ا", t)
+    t = t.replace("ة", "ه").replace("ى", "ي")
+    return re.sub(r"\s+", " ", t)
 
-def normalize_img(url):
-    if not isinstance(url, str):
-        return ""
-    u = url.strip()
-    if not u or "blank" in u or "placeholder" in u:
-        return ""
-    if "googleusercontent.com" in u:
-        u = re.sub(r"/s\d+(-[a-zA-Z0-9-]+)?/", "/s640/", u)
-        u = re.sub(r"([?&])s=\d+", r"\1s=640", u)
-    return u
-
-
-def extract_price(item, title, desc):
-    raw = item.get("price") if "price" in item else item.get("priceYER", item.get("السعر", 0))
-    if isinstance(raw, (int, float)) and raw > 0:
-        return int(raw)
-    digits_map = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
-    norm = strip_html(f"{raw or ''} {title} {desc}").translate(digits_map)
-    m = re.search(r"(\d[\d,]*)\s*(ر\.ي|ريال|ريال يمني|YER|السعر|سعر)", norm, re.I)
+def extract_price(text):
+    m = re.search(r"([0-9][0-9,\.]{2,})\s*(?:ر\.ي|ريال\s*يمني|YER)", str(text or ""), re.I)
     if m:
-        d = re.sub(r"[^0-9]", "", m.group(1))
-        if d:
-            return int(d)
-    if raw is not None:
-        d = re.sub(r"[^0-9]", "", str(raw).translate(digits_map))
-        if d:
-            return int(d)
+        try:
+            return int(float(m.group(1).replace(",", "")))
+        except Exception:
+            return 0
     return 0
 
+def get_firebase_products():
+    data = None
+    for ep in [f"{FIREBASE_URL}/products.json", f"{FIREBASE_URL}/.json"]:
+        try:
+            data = fetch_json(ep)
+            if data:
+                break
+        except Exception:
+            continue
+    if not data:
+        return []
+    src = data
+    if isinstance(data, dict):
+        for k in ["products", "items", "catalog", "store"]:
+            if isinstance(data.get(k), (dict, list)):
+                src = data[k]
+                break
+    entries = list(enumerate(src)) if isinstance(src, list) else list(src.items())
+    items = []
+    for key, item in entries:
+        if not isinstance(item, dict) or item.get("active") is False or item.get("hidden") is True:
+            continue
+        title = str(item.get("title") or item.get("name") or item.get("productName") or "منتج يمن بلازا").strip()
+        desc = strip_html(item.get("description") or item.get("desc") or item.get("details") or "")
+        try:
+            price = int(float(item.get("price") or item.get("priceYER") or 0))
+        except Exception:
+            price = 0
+        imgs = []
+        raw_imgs = item.get("images")
+        if isinstance(raw_imgs, list):
+            for x in raw_imgs:
+                u = x if isinstance(x, str) else (x.get("url") or x.get("src") if isinstance(x, dict) else "")
+                if u and u.strip() not in imgs:
+                    imgs.append(u.strip())
+        elif isinstance(raw_imgs, dict):
+            for x in raw_imgs.values():
+                u = x if isinstance(x, str) else (x.get("url") or x.get("src") if isinstance(x, dict) else "")
+                if u and u.strip() not in imgs:
+                    imgs.append(u.strip())
+        for k in ["image", "image1", "image2", "img", "photo"]:
+            u = item.get(k)
+            if isinstance(u, str) and u.strip() and u.strip() not in imgs:
+                imgs.append(u.strip())
+        if not imgs:
+            imgs = [FALLBACK_IMG]
+        cat = str(item.get("category") or item.get("label") or "منتجات متنوعة").strip()
+        clean_id = "fb_" + re.sub(r"[^a-zA-Z0-9_-]", "", str(key))
+        items.append({
+            "id": clean_id,
+            "title": title,
+            "desc": desc,
+            "price": price,
+            "image": imgs[0],
+            "images": imgs,
+            "category": cat,
+            "source": "firebase"
+        })
+    return items
 
-def collect_images(item):
-    imgs = []
-
-    def add(v):
-        if isinstance(v, str):
-            u = normalize_img(v)
+def get_blogger_products():
+    try:
+        feed_data = fetch_json(BLOGGER_FEED_URL)
+    except Exception:
+        return []
+    entries = (feed_data.get("feed") or {}).get("entry") or []
+    items = []
+    for idx, e in enumerate(entries):
+        raw_id = (e.get("id") or {}).get("$t") or f"post_{idx}"
+        pid = "bl_" + re.sub(r"[^a-zA-Z0-9_-]", "", raw_id.split("post-")[-1])
+        title = str((e.get("title") or {}).get("$t") or "منتج يمن بلازا").strip()
+        raw_html = (e.get("content") or {}).get("$t") or (e.get("summary") or {}).get("$t") or ""
+        desc = strip_html(raw_html)
+        price = extract_price(desc)
+        imgs = []
+        for m in re.finditer(r'<img[^>]+src=["\']([^"\']+)["\']', raw_html, re.I):
+            u = m.group(1).strip()
             if u and u not in imgs:
                 imgs.append(u)
-        elif isinstance(v, dict):
-            add(v.get("url") or v.get("src") or v.get("image"))
+        thumb = ((e.get("media$thumbnail") or {}).get("url") or "").strip()
+        if thumb:
+            thumb = re.sub(r"/s[0-9]+(-c)?/", "/s800/", thumb)
+            if thumb not in imgs:
+                imgs.insert(0, thumb)
+        if not imgs:
+            imgs = [FALLBACK_IMG]
+        cats = e.get("category") or []
+        cat = str(cats[0].get("term")).strip() if cats and isinstance(cats[0], dict) and cats[0].get("term") else "منتجات بلوجر"
+        items.append({
+            "id": pid,
+            "title": title,
+            "desc": desc,
+            "price": price,
+            "image": imgs[0],
+            "images": imgs,
+            "category": cat,
+            "source": "blogger"
+        })
+    return items
 
-    raw_imgs = item.get("images")
-    if isinstance(raw_imgs, list):
-        for x in raw_imgs:
-            add(x)
-    elif isinstance(raw_imgs, dict):
-        for x in raw_imgs.values():
-            add(x)
-    elif isinstance(raw_imgs, str) and raw_imgs.strip():
-        for part in re.split(r"[\s,]+", raw_imgs.strip()):
-            add(part)
+def build_product_page(p):
+    pid = p["id"]
+    title_esc = html.escape(p["title"])
+    desc_text = p["desc"] or f"اطلب {p['title']} من متجر يمن بلازا مع توصيل سريع داخل صنعاء وشحن لجميع المحافظات اليمنية."
+    meta_desc = html.escape(desc_text[:160])
+    full_desc_esc = html.escape(desc_text)
+    cat_esc = html.escape(p["category"])
+    img_esc = html.escape(p["image"])
+    canonical = f"{SITE_URL}/products/{pid}.html"
+    price = p["price"]
+    sar_price = round(price / EXCHANGE_RATE) if price > 0 else 0
+    price_html = f"{price:,} ر.ي <span style='color:#2ecc71;font-size:0.85em;'>({sar_price:,} ر.س)</span>" if price > 0 else "تواصل للاستفسار عن السعر"
+    wa_text = urllib.parse.quote(f"السلام عليكم، أريد طلب: {p['title']}\nالرابط: {canonical}\nالعدد: 1")
+    thumbs = ""
+    if len(p["images"]) > 1:
+        thumbs = "<div style='display:flex;gap:8px;overflow-x:auto;margin:12px 0;'>" + "".join(
+            f"<img src='{html.escape(u)}' onclick=\"document.getElementById('mainImg').src=this.src\" style='width:68px;height:68px;object-fit:cover;border-radius:10px;border:2px solid #E2E8F0;cursor:pointer;'/>"
+            for u in p["images"]
+        ) + "</div>"
 
-    for k in ["image", "image1", "image2", "image3", "img", "img1", "photo", "imageUrl", "الصورة", "رابط_الصورة"]:
-        add(item.get(k))
-
-    return imgs or [FALLBACK_IMG]
-
-
-def fetch_products():
-    for ep in [f"{FIREBASE_BASE_URL}/products.json", f"{FIREBASE_BASE_URL}/.json"]:
-        try:
-            req = urllib.request.Request(ep, headers={"User-Agent": "YemenPlaza-SEO/1.0"})
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            if not data:
-                continue
-            src = data
-            if isinstance(data, dict):
-                for n in ["products", "items", "catalog", "store", "goods"]:
-                    if isinstance(data.get(n), dict):
-                        src = data[n]
-                        break
-            pairs = enumerate(src) if isinstance(src, list) else src.items()
-            out = []
-            for k, item in pairs:
-                if not isinstance(item, dict):
-                    continue
-                if item.get("active") is False or item.get("hidden") is True:
-                    continue
-                title = str(
-                    item.get("title")
-                    or item.get("name")
-                    or item.get("productName")
-                    or item.get("الاسم")
-                    or item.get("العنوان")
-                    or ""
-                ).strip()
-                desc_raw = str(
-                    item.get("description")
-                    or item.get("desc")
-                    or item.get("details")
-                    or item.get("specs")
-                    or item.get("الوصف")
-                    or item.get("المواصفات")
-                    or ""
-                ).strip()
-                if not title and not desc_raw:
-                    continue
-                safe_title = title or "منتج يمن بلازا"
-                pid = "fb_" + re.sub(r"[^a-zA-Z0-9_-]", "", str(k))
-                desc_clean = strip_html(desc_raw)
-                meta_desc = (
-                    (desc_clean[:157] + "...")
-                    if len(desc_clean) > 160
-                    else (desc_clean or f"{safe_title} - متوفر في متجر يمن بلازا بأفضل الأسعار.")
-                )
-                price = extract_price(item, safe_title, desc_clean)
-                imgs = collect_images(item)
-                cat = (
-                    str(item.get("category") or item.get("label") or item.get("section") or item.get("القسم") or "منتجات متنوعة").strip()
-                    or "منتجات متنوعة"
-                )
-                out.append(
-                    {
-                        "id": pid,
-                        "title": safe_title,
-                        "desc_clean": desc_clean,
-                        "meta_desc": meta_desc,
-                        "price": price,
-                        "images": imgs,
-                        "main_image": imgs[0],
-                        "category": cat,
-                    }
-                )
-            if out:
-                return out
-        except Exception as e:
-            print("Fetch error:", e)
-    return []
-
-
-def render_related_card(r):
-    r_href = "./" + quote(r["id"]) + ".html"
-    r_img = escape(r["main_image"])
-    r_title = escape(r["title"])
-    r_price = f"{r['price']:,} ر.ي" if r["price"] > 0 else "للاستفسار"
-    return (
-        f'<a href="{r_href}" style="background:#fff;border:1px solid #E8ECF1;border-radius:16px;padding:10px;text-decoration:none;color:inherit;display:flex;flex-direction:column;">'
-        f'<img src="{r_img}" alt="{r_title}" loading="lazy" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:12px;" />'
-        f'<h3 style="font-size:13px;font-weight:800;margin:8px 0 4px;color:#0F1A2C;">{r_title}</h3>'
-        f'<div style="font-size:13px;font-weight:700;color:#1A2F4A;">{escape(r_price)}</div>'
-        f'</a>'
-    )
-
-
-def render_product_page(prod, related):
-    pid_q = quote(prod["id"])
-    url = f"{SITE_BASE_URL}/products/{pid_q}.html"
-    p_yer = prod["price"]
-    p_sar = round(p_yer / EXCHANGE_RATE) if p_yer > 0 else 0
-    price_txt = f"{p_yer:,} ر.ي ({p_sar} ر.س)" if p_yer > 0 else "للاستفسار"
-    schema_price = str(p_yer) if p_yer > 0 else "1"
-    wa_q = quote(f"السلام عليكم، أريد طلب: {prod['title']}\nالعدد: 1\nالسعر: {price_txt}")
-    wa_url = f"https://wa.me/{WHATSAPP_NUMBER}?text={wa_q}"
-    ld = {
-        "@context": "https://schema.org",
+    schema_json = json.dumps({
+        "@context": "https://schema.org/",
         "@type": "Product",
-        "name": prod["title"],
-        "image": prod["images"],
-        "description": prod["meta_desc"],
-        "sku": prod["id"],
-        "category": prod["category"],
+        "name": p["title"],
+        "image": p["images"],
+        "description": desc_text[:300],
         "brand": {"@type": "Brand", "name": "يمن بلازا"},
         "offers": {
             "@type": "Offer",
-            "url": url,
+            "url": canonical,
             "priceCurrency": "YER",
-            "price": schema_price,
-            "priceValidUntil": "2027-12-31",
+            "price": price if price > 0 else 0,
             "availability": "https://schema.org/InStock",
-            "seller": {"@type": "Organization", "name": "يمن بلازا"},
-        },
-    }
-    thumbs = "".join(
-        f'<img src="{escape(im)}" alt="{escape(prod["title"])} - صورة {i+1}" loading="lazy" onclick="document.getElementById(\'mainImg\').src=this.src" style="width:68px;height:68px;object-fit:cover;border-radius:10px;border:2px solid #E2E8F0;cursor:pointer;" />'
-        for i, im in enumerate(prod["images"])
-    )
-    rel_cards = "".join(render_related_card(r) for r in related[:4])
-    body_desc = escape(prod["desc_clean"] or prod["meta_desc"])
-    lines = [
-        "<!DOCTYPE html>",
-        '<html dir="rtl" lang="ar">',
-        "<head>",
-        '<meta charset="UTF-8" />',
-        '<meta name="viewport" content="width=device-width, initial-scale=1" />',
-        '<meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />',
-        f"<title>{escape(prod['title'])} | يمن بلازا</title>",
-        f'<meta name="description" content="{escape(prod["meta_desc"])}" />',
-        f'<link rel="canonical" href="{escape(url)}" />',
-        f'<meta property="og:title" content="{escape(prod["title"])} | يمن بلازا" />',
-        f'<meta property="og:description" content="{escape(prod["meta_desc"])}" />',
-        f'<meta property="og:image" content="{escape(prod["main_image"])}" />',
-        f'<meta property="og:url" content="{escape(url)}" />',
-        '<meta property="og:type" content="product" />',
-        '<meta property="og:site_name" content="يمن بلازا" />',
-        '<meta name="twitter:card" content="summary_large_image" />',
-        f'<meta name="twitter:title" content="{escape(prod["title"])} | يمن بلازا" />',
-        f'<meta name="twitter:description" content="{escape(prod["meta_desc"])}" />',
-        f'<meta name="twitter:image" content="{escape(prod["main_image"])}" />',
-        '<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />',
-        f'<script type="application/ld+json">{json.dumps(ld, ensure_ascii=False)}</script>',
-        "<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:\'Tajawal\',sans-serif;background:#F7F9FC;color:#1E2A3E;line-height:1.7}header{background:#0F1A2C;color:#fff;padding:22px 16px;text-align:center;border-bottom:3px solid #D4A853}header a{color:#D4A853;text-decoration:none;font-weight:800;font-size:22px}.wrap{max-width:980px;margin:24px auto;padding:0 14px}.box{background:#fff;border:1px solid #E2E8F0;border-radius:20px;padding:20px;display:grid;grid-template-columns:1fr 1.2fr;gap:24px}@media(max-width:768px){.box{grid-template-columns:1fr}}.main-img{width:100%;aspect-ratio:1/1;object-fit:contain;background:#F8FAFC;border-radius:16px}.price-box{background:#F8FAFC;border:1px dashed #D4A853;border-radius:40px;padding:12px;font-size:19px;font-weight:800;margin:14px 0;text-align:center}.desc-box{background:#F8FAFC;border-radius:14px;padding:14px;font-size:14px;white-space:pre-line;margin:14px 0}.actions{display:flex;gap:10px;flex-wrap:wrap}.btn{flex:1;min-width:150px;text-align:center;padding:12px;border-radius:40px;text-decoration:none;font-weight:800}.btn-wa{background:#25D366;color:#fff}.btn-home{background:#0F1A2C;color:#D4A853}.rel{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px;margin-top:14px}footer{background:#0F1A2C;color:#eee;text-align:center;padding:22px;margin-top:36px;border-top:3px solid #D4A853}</style>",
-        "</head><body>",
-        '<header><a href="../">يمن بلازا - Yemen Plaza</a></header>',
-        '<main class="wrap">',
-        f'<div style="margin-bottom:14px;font-size:13px;color:#64748B"><a href="../" style="color:#0F1A2C;text-decoration:none;font-weight:700">الرئيسية</a> / <span>{escape(prod["category"])}</span> / <span>{escape(prod["title"])}</span></div>',
-        '<article class="box">',
-        f'<div><img id="mainImg" class="main-img" src="{escape(prod["main_image"])}" alt="{escape(prod["title"])}" /><div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">{thumbs}</div></div>',
-        f'<div><span style="background:#F1F5F9;padding:4px 12px;border-radius:30px;font-size:12px;font-weight:700">القسم: {escape(prod["category"])}</span><h1 style="font-size:22px;font-weight:800;margin-top:8px;color:#0F1A2C">{escape(prod["title"])}</h1><div class="price-box">💰 {escape(price_txt)}</div><div class="desc-box">{body_desc}</div><div class="actions"><a class="btn btn-wa" href="{escape(wa_url)}" target="_blank" rel="noopener noreferrer">💬 طلب عبر واتساب</a><a class="btn btn-home" href="../">🏠 العودة للمتجر</a></div></div>',
-        "</article>",
-        f'<section style="margin-top:30px"><h2 style="font-size:19px;font-weight:800;color:#0F1A2C">منتجات ذات صلة</h2><div class="rel">{rel_cards}</div></section>',
-        "</main>",
-        "<footer><p>جميع الحقوق محفوظة © 2026 - يمن بلازا | للتواصل: 772020339 | yemenplaza@gmail.com</p></footer>",
-        "</body></html>",
-    ]
-    return "\n".join(lines)
+            "seller": {"@type": "Organization", "name": "يمن بلازا"}
+        }
+    }, ensure_ascii=False)
 
+    return f"""<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
+  <title>{title_esc} | يمن بلازا</title>
+  <meta name="description" content="{meta_desc}" />
+  <link rel="canonical" href="{canonical}" />
+  <meta property="og:title" content="{title_esc} | يمن بلازا" />
+  <meta property="og:description" content="{meta_desc}" />
+  <meta property="og:image" content="{img_esc}" />
+  <meta property="og:url" content="{canonical}" />
+  <meta property="og:type" content="product" />
+  <meta property="og:site_name" content="يمن بلازا" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
+  <script type="application/ld+json">{schema_json}</script>
+  <style>
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{ font-family: "Tajawal", sans-serif; background: #F7F9FC; color: #1E2A3E; direction: rtl; line-height: 1.7; }}
+    .topbar {{ background: #0F1A2C; color: #D4A853; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; }}
+    .topbar a {{ color: #fff; text-decoration: none; font-weight: 700; background: rgba(255,255,255,0.1); padding: 6px 14px; border-radius: 30px; font-size: 13px; }}
+    .container {{ max-width: 820px; margin: 20px auto; padding: 0 14px; }}
+    .card {{ background: #fff; border-radius: 22px; padding: 20px; border: 1px solid #E2E8F0; box-shadow: 0 4px 18px rgba(0,0,0,0.05); }}
+    .main-img {{ width: 100%; max-height: 420px; object-fit: contain; border-radius: 16px; background: #F8FAFC; border: 1px solid #F1F5F9; }}
+    .badge {{ display: inline-block; background: #F1F5F9; color: #0F1A2C; padding: 4px 14px; border-radius: 30px; font-size: 12px; font-weight: 700; margin: 12px 0 6px; }}
+    h1 {{ font-size: 22px; font-weight: 800; color: #0F1A2C; margin-bottom: 10px; }}
+    .price-box {{ background: #F8FAFC; border: 1px solid #E2E8F0; padding: 12px; border-radius: 16px; text-align: center; font-size: 20px; font-weight: 800; color: #0F1A2C; margin: 12px 0; }}
+    .desc {{ color: #334155; font-size: 15px; white-space: pre-line; margin: 12px 0 20px; }}
+    .actions {{ display: flex; gap: 10px; flex-wrap: wrap; }}
+    .btn-wa {{ flex: 1; background: #25D366; color: #fff; text-decoration: none; text-align: center; padding: 14px; border-radius: 40px; font-weight: 800; font-size: 15px; }}
+    .btn-home {{ flex: 1; background: #0F1A2C; color: #D4A853; text-decoration: none; text-align: center; padding: 14px; border-radius: 40px; font-weight: 800; font-size: 15px; }}
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <strong>🛒 متجر يمن بلازا</strong>
+    <a href="../">🏠 الرئيسية</a>
+  </div>
+  <div class="container">
+    <div class="card">
+      <img id="mainImg" class="main-img" src="{img_esc}" alt="{title_esc}" />
+      {thumbs}
+      <span class="badge">📁 {cat_esc}</span>
+      <h1>{title_esc}</h1>
+      <div class="price-box">💰 {price_html}</div>
+      <div class="desc">{full_desc_esc}</div>
+      <div class="actions">
+        <a class="btn-wa" href="https://wa.me/{WHATSAPP_NUMBER}?text={wa_text}" target="_blank">💬 اطلب الآن عبر واتساب</a>
+        <a class="btn-home" href="../">🛍️ تصفح جميع المنتجات</a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>"""
 
 def main():
-    os.makedirs("products", exist_ok=True)
-    prods = fetch_products()
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    urls = [
-        f"  <url>\n    <loc>{SITE_BASE_URL}/</loc>\n    <lastmod>{today}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>1.0</priority>\n  </url>"
-    ]
-    for i, p in enumerate(prods):
-        rel = [x for j, x in enumerate(prods) if j != i]
-        with open(os.path.join("products", f"{p['id']}.html"), "w", encoding="utf-8") as f:
-            f.write(render_product_page(p, rel))
-        ploc = f"{SITE_BASE_URL}/products/{quote(p['id'])}.html"
-        urls.append(
-            f"  <url>\n    <loc>{escape(ploc)}</loc>\n    <lastmod>{today}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.8</priority>\n    <image:image>\n      <image:loc>{escape(p['main_image'])}</image:loc>\n      <image:title>{escape(p['title'])}</image:title>\n    </image:image>\n  </url>"
-        )
-    sm = (
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n'
-        + "\n".join(urls)
-        + "\n</urlset>\n"
-    )
-    with open("sitemap.xml", "w", encoding="utf-8") as f:
-        f.write(sm)
-    with open("robots.txt", "w", encoding="utf-8") as f:
-        f.write(f"User-agent: *\nAllow: /\n\nSitemap: {SITE_BASE_URL}/sitemap.xml\n")
-    with open("products_manifest.json", "w", encoding="utf-8") as f:
-        json.dump({"generatedAt": now_iso, "productsCount": len(prods)}, f, ensure_ascii=False, indent=2)
-    print("Built", len(prods), "pages")
+    fb_items = get_firebase_products()
+    bl_items = get_blogger_products()
+    seen = {normalize_ar(p["title"]) for p in fb_items}
+    merged = list(fb_items)
+    for item in bl_items:
+        norm = normalize_ar(item["title"])
+        if norm not in seen:
+            seen.add(norm)
+            merged.append(item)
 
+    os.makedirs("products", exist_ok=True)
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    urls = [
+        f"  <url><loc>{SITE_URL}/</loc><lastmod>{today}</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>"
+    ]
+
+    for p in merged:
+        page_path = os.path.join("products", f"{p['id']}.html")
+        with open(page_path, "w", encoding="utf-8") as f:
+            f.write(build_product_page(p))
+        urls.append(
+            f"  <url><loc>{SITE_URL}/products/{p['id']}.html</loc><lastmod>{today}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>"
+        )
+
+    sitemap_xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "\n".join(urls) + "\n</urlset>\n"
+    with open("sitemap.xml", "w", encoding="utf-8") as f:
+        f.write(sitemap_xml)
+
+    with open("robots.txt", "w", encoding="utf-8") as f:
+        f.write(f"User-agent: *\nAllow: /\nSitemap: {SITE_URL}/sitemap.xml\n")
+
+    print(f"Generated {len(merged)} product pages ({len(fb_items)} Firebase + {len(merged) - len(fb_items)} Blogger).")
 
 if __name__ == "__main__":
     main()
+
