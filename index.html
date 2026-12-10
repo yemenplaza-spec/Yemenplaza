@@ -11,7 +11,7 @@
   <meta id="ogImage" property="og:image" content="https://blogger.googleusercontent.com/img/a/AVvXsEgr0hNnNS-5JuIFniIGybPWlQAtgmVTjUrR2b3RsiZR3h0zQT2-k77sCGXWrklKUF4O-MtgEx_5jyV3P-P-uCNZ131itiYev4asNLj6EM4IIHk2W5sOFwSQ9tA1-ILXAnz1PRdI8PTIl75h-d8U55rH4qLnUY0ZzI3tyeeysFGCp_sXMETv6PgfgQPSwCY" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:url" content="https://yemenplaza-spec.github.io/yemen-plaza/" />
+  <meta property="og:url" content="https://yemenplaza-spec.github.io/Yemenplaza/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="يمن بلازا" />
   <meta property="og:locale" content="ar_YE" />
@@ -19,7 +19,7 @@
   <meta id="twTitle" name="twitter:title" content="يمن بلازا - المتجر الإلكتروني الأول في اليمن" />
   <meta id="twDescription" name="twitter:description" content="تسوق أحدث الأجهزة الكهربائية، الإلكترونيات، البطاريات، والأدوات المنزلية والمهنية من متجر يمن بلازا." />
   <meta id="twImage" name="twitter:image" content="https://blogger.googleusercontent.com/img/a/AVvXsEgr0hNnNS-5JuIFniIGybPWlQAtgmVTjUrR2b3RsiZR3h0zQT2-k77sCGXWrklKUF4O-MtgEx_5jyV3P-P-uCNZ131itiYev4asNLj6EM4IIHk2W5sOFwSQ9tA1-ILXAnz1PRdI8PTIl75h-d8U55rH4qLnUY0ZzI3tyeeysFGCp_sXMETv6PgfgQPSwCY" />
-  <link id="canonicalLink" rel="canonical" href="https://yemenplaza-spec.github.io/yemen-plaza/" />
+  <link id="canonicalLink" rel="canonical" href="https://yemenplaza-spec.github.io/Yemenplaza/" />
   <link href="https://fonts.googleapis.com" rel="preconnect" />
   <link crossorigin="anonymous" href="https://fonts.gstatic.com" rel="preconnect" />
   <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
@@ -164,25 +164,46 @@ const WHATSAPP_NUMBER = "967772020339";
 const EXCHANGE_RATE = 140;
 const FALLBACK_IMG = "https://blogger.googleusercontent.com/img/a/AVvXsEgr0hNnNS-5JuIFniIGybPWlQAtgmVTjUrR2b3RsiZR3h0zQT2-k77sCGXWrklKUF4O-MtgEx_5jyV3P-P-uCNZ131itiYev4asNLj6EM4IIHk2W5sOFwSQ9tA1-ILXAnz1PRdI8PTIl75h-d8U55rH4qLnUY0ZzI3tyeeysFGCp_sXMETv6PgfgQPSwCY";
 const FIREBASE_BASE_URL = "https://yemenplaza-8d9d8-default-rtdb.europe-west1.firebasedatabase.app";
-let cart = JSON.parse(localStorage.getItem("yemenplaza_cart") || "[]");
+
+function readCartStorage() {
+  try {
+    return JSON.parse(localStorage.getItem("yemenplaza_cart") || "[]");
+  } catch (e) {
+    return [];
+  }
+}
+
+function writeCartStorage(data) {
+  try {
+    localStorage.setItem("yemenplaza_cart", JSON.stringify(data));
+  } catch (e) {}
+}
+
+let cart = readCartStorage();
 let allProducts = [], currentCategory = null, currentSlide = 0, sliderInterval;
+
 function formatPrice(yerPrice) {
   if (!yerPrice || yerPrice <= 0) return "للاستفسار";
   const sarPrice = Math.round(yerPrice / EXCHANGE_RATE);
   return Number(yerPrice).toLocaleString() + " ر.ي <span class=\"sar-price\">(" + sarPrice + " ر.س)</span>";
 }
-function saveCart() { localStorage.setItem("yemenplaza_cart", JSON.stringify(cart)); }
+function saveCart() { writeCartStorage(cart); }
 function updateCartCount() { let c = document.getElementById("cartCount"); if (c) c.innerText = cart.reduce((s, i) => s + i.qty, 0); }
 function addToCart(pid, name, price) {
   let num = typeof price === "number" ? price : parseFloat(String(price).replace(/[^0-9.]/g, "")) || 0;
   let idx = cart.findIndex(i => i.id === pid);
   if (idx >= 0) cart[idx].qty++; else cart.push({ id: pid, name: name, price: num, qty: 1 });
-  saveCart(); renderCart(); updateCartCount(); alert("✅ تمت إضافة " + name + " إلى السلة");
+  saveCart(); renderCart(); updateCartCount();
+  try { alert("✅ تمت إضافة " + name + " إلى السلة"); } catch (e) {}
 }
 function increaseQty(i) { cart[i].qty++; saveCart(); renderCart(); }
 function decreaseQty(i) { if (cart[i].qty > 1) cart[i].qty--; else cart.splice(i, 1); saveCart(); renderCart(); }
 function removeItem(i) { cart.splice(i, 1); saveCart(); renderCart(); }
-function clearCart() { if (confirm("تفريغ السلة بالكامل؟")) { cart = []; saveCart(); renderCart(); } }
+function clearCart() {
+  let ok = true;
+  try { ok = confirm("تفريغ السلة بالكامل؟"); } catch (e) { ok = true; }
+  if (ok) { cart = []; saveCart(); renderCart(); }
+}
 function renderCart() {
   let cont = document.getElementById("cartItems"), totalDiv = document.getElementById("cartTotal");
   if (!cont) return; updateCartCount();
@@ -192,13 +213,13 @@ function renderCart() {
   cont.innerHTML = html; if (totalDiv) totalDiv.innerHTML = "<strong>💰 الإجمالي الكلي:</strong> " + formatPrice(totalYER);
 }
 function sendCart() {
-  if (cart.length === 0) { alert("السلة فارغة!"); return; }
+  if (cart.length === 0) { try { alert("السلة فارغة!"); } catch (e) {} return; }
   let msg = "🛍️ *طلب شراء من متجر يمن بلازا*\n---------------------------------------\n", totalYER = 0, totalQty = 0;
   cart.forEach((item, i) => { let line = item.price * item.qty; totalYER += line; totalQty += item.qty; msg += (i + 1) + ". *" + item.name + "*\n   الكمية: " + item.qty + "\n   المجموع: " + line.toLocaleString() + " ر.ي\n---------------------------------------\n"; });
   msg += "💰 *الإجمالي الكلي:* " + totalYER.toLocaleString() + " ر.ي\n📦 *عدد القطع:* " + totalQty;
-  window.open("https://wa.me/" + WHATSAPP_NUMBER + "?text=" + encodeURIComponent(msg));
+  window.open("https://wa.me/" + WHATSAPP_NUMBER + "?text=" + encodeURIComponent(msg), "_blank");
 }
-function toggleCart() { document.getElementById("cartSidebar").classList.toggle("open"); }
+function toggleCart() { let el = document.getElementById("cartSidebar"); if (el) el.classList.toggle("open"); }
 function stripHtml(html) { let tmp = document.createElement("div"); tmp.innerHTML = html || ""; return (tmp.textContent || tmp.innerText || "").replace(/\s+/g, " ").trim(); }
 function normalizeArabic(text) { return (text || "").toString().toLowerCase().replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").trim(); }
 function collectImages(item) {
@@ -232,20 +253,24 @@ function mapFirebaseProducts(data) {
 async function loadStore() {
   let grid = document.getElementById("productsGrid");
   if (grid) grid.innerHTML = "<div class=\"skeleton-card\" style=\"grid-column:1/-1;text-align:center;\">⏳ جاري تحميل المنتجات...</div>";
-  for (let ep of [FIREBASE_BASE_URL + "/products.json", FIREBASE_BASE_URL + "/.json"]) {
-    try {
-      let r = await fetch(ep); if (!r.ok) continue;
-      let d = await r.json(); let list = mapFirebaseProducts(d);
-      if (list.length) { allProducts = list; break; }
-    } catch (e) {}
+  try {
+    for (let ep of [FIREBASE_BASE_URL + "/products.json", FIREBASE_BASE_URL + "/.json"]) {
+      try {
+        let r = await fetch(ep); if (!r.ok) continue;
+        let d = await r.json(); let list = mapFirebaseProducts(d);
+        if (list.length) { allProducts = list; break; }
+      } catch (e) {}
+    }
+    if (!allProducts.length) { if (grid) grid.innerHTML = "<p style=\"text-align:center;grid-column:1/-1;padding:40px;\">⚠️ لا توجد منتجات حالياً.</p>"; return; }
+    let cats = new Set(allProducts.map(p => p.category));
+    let catHtml = "<a href=\"#\" onclick=\"loadAllProducts();return false;\">🏠 كل المنتجات</a>" + Array.from(cats).sort().map(c => "<a href=\"#\" onclick=\"filterByCategory('" + c.replace(/'/g, "\\'") + "');return false;\">📁 " + c + "</a>").join("");
+    let navCats = document.getElementById("navCategories"), ddCats = document.getElementById("dropdownCategoriesList");
+    if (navCats) navCats.innerHTML = catHtml; if (ddCats) ddCats.innerHTML = catHtml;
+    renderSlider(allProducts.slice(0, 8));
+    renderGrid(allProducts);
+  } catch (e) {
+    if (grid) grid.innerHTML = "<p style=\"text-align:center;grid-column:1/-1;padding:40px;\">⚠️ تعذر تحميل المنتجات، يرجى إعادة المحاولة.</p>";
   }
-  if (!allProducts.length) { if (grid) grid.innerHTML = "<p style=\"text-align:center;grid-column:1/-1;padding:40px;\">⚠️ لا توجد منتجات حالياً.</p>"; return; }
-  let cats = new Set(allProducts.map(p => p.category));
-  let catHtml = "<a href=\"#\" onclick=\"loadAllProducts();return false;\">🏠 كل المنتجات</a>" + Array.from(cats).sort().map(c => "<a href=\"#\" onclick=\"filterByCategory('" + c.replace(/'/g, "\\'") + "');return false;\">📁 " + c + "</a>").join("");
-  let navCats = document.getElementById("navCategories"), ddCats = document.getElementById("dropdownCategoriesList");
-  if (navCats) navCats.innerHTML = catHtml; if (ddCats) ddCats.innerHTML = catHtml;
-  renderSlider(allProducts.slice(0, 8));
-  renderGrid(allProducts);
 }
 function renderGrid(list) {
   let grid = document.getElementById("productsGrid"); if (!grid) return;
@@ -264,11 +289,11 @@ function renderSlider(slides) {
 }
 function goToSlide(idx) { let t = document.getElementById("sliderTrack"); if (!t) return; let n = t.children.length; if (!n) return; currentSlide = (idx + n) % n; t.style.transform = "translateX(-" + (currentSlide * 100) + "%)"; document.querySelectorAll(".slider-dot").forEach((d, i) => d.classList.toggle("active", i === currentSlide)); }
 function slideMove(d) { goToSlide(currentSlide + d); }
-function loadAllProducts() { currentCategory = null; document.getElementById("productsTitle").innerHTML = "✨ أحدث المنتجات"; document.getElementById("searchInput").value = ""; renderGrid(allProducts); }
-function filterByCategory(cat) { currentCategory = cat; document.getElementById("productsTitle").innerHTML = "📂 منتجات القسم: " + cat; renderGrid(allProducts.filter(p => p.category === cat)); }
-function filterProducts() { let q = normalizeArabic(document.getElementById("searchInput").value); renderGrid(allProducts.filter(p => (!currentCategory || p.category === currentCategory) && (!q || normalizeArabic(p.title + " " + p.desc).includes(q)))); }
-function openInfoModal(t) { let b = document.getElementById("infoModalBody"); if (!b) return; if (t === "policy") b.innerHTML = "<h2>📋 سياسة المتجر والشحن</h2><p>توصيل سريع داخل صنعاء وشحن إلى المحافظات اليمنية.</p>"; else if (t === "contact") b.innerHTML = "<h2>📞 اتصل بنا</h2><p>واتساب: 772020339 | البريد: yemenplaza@gmail.com</p>"; else b.innerHTML = "<h2>💳 طرق الدفع</h2><p>الدفع نقداً عند الاستلام، الحوالات المالية، والمحافظ الإلكترونية.</p>"; document.getElementById("infoModal").classList.add("open"); }
-function closeInfoModal() { document.getElementById("infoModal").classList.remove("open"); }
+function loadAllProducts() { currentCategory = null; let pt = document.getElementById("productsTitle"); if (pt) pt.innerHTML = "✨ أحدث المنتجات"; let si = document.getElementById("searchInput"); if (si) si.value = ""; renderGrid(allProducts); }
+function filterByCategory(cat) { currentCategory = cat; let pt = document.getElementById("productsTitle"); if (pt) pt.innerHTML = "📂 منتجات القسم: " + cat; renderGrid(allProducts.filter(p => p.category === cat)); }
+function filterProducts() { let si = document.getElementById("searchInput"); let q = normalizeArabic(si ? si.value : ""); renderGrid(allProducts.filter(p => (!currentCategory || p.category === currentCategory) && (!q || normalizeArabic(p.title + " " + p.desc).includes(q)))); }
+function openInfoModal(t) { let b = document.getElementById("infoModalBody"), m = document.getElementById("infoModal"); if (!b || !m) return; if (t === "policy") b.innerHTML = "<h2>📋 سياسة المتجر والشحن</h2><p>توصيل سريع داخل صنعاء وشحن إلى المحافظات اليمنية.</p>"; else if (t === "contact") b.innerHTML = "<h2>📞 اتصل بنا</h2><p>واتساب: 772020339 | البريد: yemenplaza@gmail.com</p>"; else b.innerHTML = "<h2>💳 طرق الدفع</h2><p>الدفع نقداً عند الاستلام، الحوالات المالية، والمحافظ الإلكترونية.</p>"; m.classList.add("open"); }
+function closeInfoModal() { let m = document.getElementById("infoModal"); if (m) m.classList.remove("open"); }
 document.addEventListener("DOMContentLoaded", () => { renderCart(); loadStore(); });
 </script>
 </body>
