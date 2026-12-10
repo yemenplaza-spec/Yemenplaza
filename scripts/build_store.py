@@ -148,6 +148,20 @@ def fetch_products():
     return []
 
 
+def render_related_card(r):
+    r_href = "./" + quote(r["id"]) + ".html"
+    r_img = escape(r["main_image"])
+    r_title = escape(r["title"])
+    r_price = f"{r['price']:,} ر.ي" if r["price"] > 0 else "للاستفسار"
+    return (
+        f'<a href="{r_href}" style="background:#fff;border:1px solid #E8ECF1;border-radius:16px;padding:10px;text-decoration:none;color:inherit;display:flex;flex-direction:column;">'
+        f'<img src="{r_img}" alt="{r_title}" loading="lazy" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:12px;" />'
+        f'<h3 style="font-size:13px;font-weight:800;margin:8px 0 4px;color:#0F1A2C;">{r_title}</h3>'
+        f'<div style="font-size:13px;font-weight:700;color:#1A2F4A;">{escape(r_price)}</div>'
+        f'</a>'
+    )
+
+
 def render_product_page(prod, related):
     pid_q = quote(prod["id"])
     url = f"{SITE_BASE_URL}/products/{pid_q}.html"
@@ -180,10 +194,7 @@ def render_product_page(prod, related):
         f'<img src="{escape(im)}" alt="{escape(prod["title"])} - صورة {i+1}" loading="lazy" onclick="document.getElementById(\'mainImg\').src=this.src" style="width:68px;height:68px;object-fit:cover;border-radius:10px;border:2px solid #E2E8F0;cursor:pointer;" />'
         for i, im in enumerate(prod["images"])
     )
-    rel_cards = "".join(
-        f'<a href="./{quote(r["id"])}.html" style="background:#fff;border:1px solid #E8ECF1;border-radius:16px;padding:10px;text-decoration:none;color:inherit;display:flex;flex-direction:column;"><img src="{escape(r["main_image"])}" alt="{escape(r["title"])}" loading="lazy" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:12px;" /><h3 style="font-size:13px;font-weight:800;margin:8px 0 4px;color:#0F1A2C;">{escape(r["title"])}</h3><div style="font-size:13px;font-weight:700;color:#1A2F4A;">{(f"{r['price']:,} ر.ي" if r["price"] > 0 else "للاستفسار")}</div></a>'
-        for r in related[:4]
-    )
+    rel_cards = "".join(render_related_card(r) for r in related[:4])
     body_desc = escape(prod["desc_clean"] or prod["meta_desc"])
     lines = [
         "<!DOCTYPE html>",
