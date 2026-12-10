@@ -1,4 +1,3 @@
 User-agent: *
 Allow: /
-
 Sitemap: https://yemenplaza-spec.github.io/Yemenplaza/sitemap.xml
