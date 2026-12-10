@@ -83,19 +83,19 @@
     .categories-dropdown-content { display: none; position: absolute; background: #fff; min-width: 220px; box-shadow: 0 12px 28px rgba(0,0,0,0.12); border-radius: 16px; z-index: 10001; right: 50%; transform: translateX(50%); top: 100%; border: 1px solid #E2E8F0; max-height: 400px; overflow-y: auto; }
     .categories-dropdown-content a { padding: 10px 18px; display: block; color: #1E2A3E; font-size: 13px; border-bottom: 1px solid #F1F5F9; text-align: right; text-decoration: none; }
     .categories-dropdown:hover .categories-dropdown-content { display: block; }
-    .blog-posts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
-    @media (min-width: 640px) { .blog-posts { grid-template-columns: repeat(3, 1fr); gap: 16px; } }
-    @media (min-width: 900px) { .blog-posts { grid-template-columns: repeat(4, 1fr); gap: 20px; } }
-    a.post-card { background: #fff; border-radius: 18px; padding: 10px; border: 1px solid #E8ECF1; box-shadow: 0 2px 8px rgba(0,0,0,0.04); transition: 0.3s ease; display: flex; flex-direction: column; text-decoration: none; color: inherit; }
+    .blog-posts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    @media (min-width: 640px) { .blog-posts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
+    @media (min-width: 900px) { .blog-posts { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; } }
+    a.post-card { background: #fff; border-radius: 18px; padding: 10px; border: 1px solid #E8ECF1; box-shadow: 0 2px 8px rgba(0,0,0,0.04); transition: 0.3s ease; display: flex; flex-direction: column; text-decoration: none; color: inherit; min-width: 0; overflow: hidden; }
     a.post-card:hover { transform: translateY(-4px); border-color: #D4A853; }
     .post-card .img-container { width: 100%; aspect-ratio: 1 / 1; border-radius: 14px; overflow: hidden; background: #F8FAFC; border: 2px solid #F1F5F9; }
     a.post-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    a.post-card h3 { font-size: 14px; font-weight: 800; margin: 8px 0 4px; color: #0F1A2C; line-height: 1.4; height: 40px; overflow: hidden; }
+    a.post-card h3 { font-size: 13px; font-weight: 800; margin: 8px 0 4px; color: #0F1A2C; line-height: 1.4; min-height: 36px; overflow: hidden; }
     .post-card .snippet { font-size: 11px; color: #64748B; margin-bottom: 6px; overflow: hidden; flex-grow: 1; }
-    .post-card .product-price { font-weight: 800; font-size: 15px; color: #0F1A2C; text-align: center; background: #F8FAFC; padding: 5px; border-radius: 60px; margin: 6px 0; border: 1px solid #E8ECF1; }
-    .sar-price { font-size: 0.8em; color: #2ecc71; font-weight: 500; margin-right: 3px; }
-    .product-buttons { display: flex; gap: 5px; margin-top: auto; }
-    .btn-cart, .btn-wa { flex: 1; border: none; border-radius: 60px; padding: 8px 4px; font-weight: 700; font-size: 10px; cursor: pointer; text-align: center; text-decoration: none; }
+    .post-card .product-price { font-weight: 800; font-size: 13px; color: #0F1A2C; text-align: center; background: #F8FAFC; padding: 6px 8px; border-radius: 60px; margin: 6px 0; border: 1px solid #E8ECF1; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; }
+    .sar-price { font-size: 0.85em; color: #2ecc71; font-weight: 600; white-space: nowrap; display: inline-block; }
+    .product-buttons { display: flex; gap: 5px; margin-top: auto; width: 100%; }
+    .btn-cart, .btn-wa { flex: 1; min-width: 0; border: none; border-radius: 60px; padding: 8px 4px; font-weight: 700; font-size: 10px; cursor: pointer; text-align: center; text-decoration: none; white-space: nowrap; }
     .btn-cart { background: #0F1A2C; color: #D4A853; }
     .btn-wa { background: #25D366; color: #fff; }
     .cart-float-btn { position: fixed; left: 15px; bottom: 15px; width: 54px; height: 54px; background: linear-gradient(135deg, #D4A853, #B8860B); border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 100000; font-size: 24px; border: 2px solid #fff; }
